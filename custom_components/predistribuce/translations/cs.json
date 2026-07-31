@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Odběrné místo HDO",
+        "description": "Vyber povel přijímače HDO pro své odběrné místo. Kód zjistíš po přihlášení na portálu Moje PRE (https://www.pre.cz/cs/moje-pre/) v přehledu účtu, v tabulce „Časy spínání (HDO nebo AMM)“ – pro sledování tarifu vyber povel označený „odblokování NT“ (ostatní povely spínají spotřebiče či ohřev TUV). Kód lze odečíst i přímo z elektroměru (u elektroměrů se zabudovaným přijímačem HDO); u samostatného přijímače HDO – krabičky v rozvaděči poblíž elektroměru – je uvedený na žluté či bílé nálepce.",
+        "data": {
+          "povel": "Povel HDO (kód přijímače)",
+          "tariff": "Sazba (např. D25d, nepovinné)",
+          "name": "Název odběrného místa (nepovinné)"
+        },
+        "data_description": {
+          "povel": "Seznam se načítá živě z predistribuce.cz; kód lze zadat i ručně."
+        }
+      }
+    },
+    "error": {
+      "invalid_povel": "Neplatný kód povelu HDO",
+      "cannot_connect": "Nelze se připojit k predistribuce.cz",
+      "no_data": "PRE nevrátila pro tento povel žádný rozvrh"
+    },
+    "abort": {
+      "already_configured": "Tento povel HDO je již nakonfigurován",
+      "invalid_povel": "Neplatný kód povelu HDO"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "update_interval": "Interval aktualizace (minuty)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "hdo_state": {
+        "name": "Nízký tarif (HDO)"
+      }
+    },
+    "sensor": {
+      "minutes_to_nt": {
+        "name": "Minut do nízkého tarifu"
+      },
+      "minutes_to_vt": {
+        "name": "Minut do vysokého tarifu"
+      },
+      "next_nt_start": {
+        "name": "Začátek příštího nízkého tarifu"
+      },
+      "next_vt_start": {
+        "name": "Začátek příštího vysokého tarifu"
+      }
+    }
+  }
+}

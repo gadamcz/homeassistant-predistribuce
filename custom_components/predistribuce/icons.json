@@ -1,0 +1,27 @@
+{
+  "entity": {
+    "binary_sensor": {
+      "hdo_state": {
+        "default": "mdi:transmission-tower",
+        "state": {
+          "on": "mdi:flash",
+          "off": "mdi:flash-off"
+        }
+      }
+    },
+    "sensor": {
+      "minutes_to_nt": {
+        "default": "mdi:av-timer"
+      },
+      "minutes_to_vt": {
+        "default": "mdi:av-timer"
+      },
+      "next_nt_start": {
+        "default": "mdi:clock-start"
+      },
+      "next_vt_start": {
+        "default": "mdi:clock-end"
+      }
+    }
+  }
+}

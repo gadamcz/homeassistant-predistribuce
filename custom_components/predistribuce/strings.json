@@ -1,0 +1,57 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "HDO metering point",
+        "description": "Select the HDO receiver command for your metering point. You can find the code after signing in to the Moje PRE portal (https://www.pre.cz/cs/moje-pre/) in the account overview, in the “Switching times (HDO or AMM)” table – to track the tariff, pick the command labelled “odblokování NT” (the other commands switch appliances or water heating). The code can also be read directly from the electricity meter (meters with a built-in HDO receiver); on a standalone HDO receiver – the box in the switchboard near the meter – it is printed on a yellow or white sticker.",
+        "data": {
+          "povel": "HDO command (receiver code)",
+          "tariff": "Tariff (e.g. D25d, optional)",
+          "name": "Metering point name (optional)"
+        },
+        "data_description": {
+          "povel": "The list is loaded live from predistribuce.cz; you can also type the code manually."
+        }
+      }
+    },
+    "error": {
+      "invalid_povel": "Invalid HDO command code",
+      "cannot_connect": "Cannot connect to predistribuce.cz",
+      "no_data": "PRE returned no schedule for this command"
+    },
+    "abort": {
+      "already_configured": "This HDO command is already configured",
+      "invalid_povel": "Invalid HDO command code"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "update_interval": "Update interval (minutes)"
+        }
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "hdo_state": {
+        "name": "Low tariff (HDO)"
+      }
+    },
+    "sensor": {
+      "minutes_to_nt": {
+        "name": "Minutes to low tariff"
+      },
+      "minutes_to_vt": {
+        "name": "Minutes to high tariff"
+      },
+      "next_nt_start": {
+        "name": "Next low tariff start"
+      },
+      "next_vt_start": {
+        "name": "Next high tariff start"
+      }
+    }
+  }
+}
