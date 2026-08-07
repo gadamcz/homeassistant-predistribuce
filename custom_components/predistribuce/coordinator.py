@@ -44,6 +44,7 @@ from .const import (
     DEFAULT_UPDATE_INTERVAL,
     DOMAIN,
     ISSUE_PARSE_FAILED,
+    ISSUE_TRACKER_URL,
     LOCAL_TICK_SECONDS,
     MAX_UPDATE_INTERVAL,
     MIN_UPDATE_INTERVAL,
@@ -420,6 +421,7 @@ class PreHdoCoordinator(DataUpdateCoordinator[HdoData]):
             translation_placeholders={
                 "povel": self.povel,
                 "error": self._last_error_kind or "PreParseError",
+                "issue_url": ISSUE_TRACKER_URL,
             },
         )
 

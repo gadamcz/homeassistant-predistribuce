@@ -6,6 +6,13 @@ Všechny podstatné změny v tomto projektu. Formát vychází z
 
 ## [Nezveřejněno]
 
+### Opraveno
+
+- URL v textech průvodce nastavením se nově vkládají přes
+  `description_placeholders` — hassfest je v `strings.json` a překladech zakazuje
+- Akce v CI aktualizovány na `actions/checkout@v6` a `actions/setup-python@v6`
+  (Node.js 20 je pro GitHub Actions po konci podpory)
+
 ## [2.1.0] — 2026-08-07
 
 Zpětně kompatibilní vydání: `unique_id` všech entit zůstávají, takže entity ID

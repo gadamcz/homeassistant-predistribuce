@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Odběrné místo HDO",
-        "description": "Vyber povel přijímače HDO pro své odběrné místo. Kód zjistíš po přihlášení na portálu Moje PRE (https://www.pre.cz/cs/moje-pre/) v přehledu účtu, v tabulce „Časy spínání (HDO nebo AMM)“ – pro sledování tarifu vyber povel označený „odblokování NT“ (ostatní povely spínají spotřebiče či ohřev TUV). Kód lze odečíst i přímo z elektroměru (u elektroměrů se zabudovaným přijímačem HDO); u samostatného přijímače HDO – krabičky v rozvaděči poblíž elektroměru – je uvedený na žluté či bílé nálepce.",
+        "description": "Vyber povel přijímače HDO pro své odběrné místo. Kód zjistíš po přihlášení na portálu Moje PRE ({portal_url}) v přehledu účtu, v tabulce „Časy spínání (HDO nebo AMM)“ – pro sledování tarifu vyber povel označený „odblokování NT“ (ostatní povely spínají spotřebiče či ohřev TUV). Kód lze odečíst i přímo z elektroměru (u elektroměrů se zabudovaným přijímačem HDO); u samostatného přijímače HDO – krabičky v rozvaděči poblíž elektroměru – je uvedený na žluté či bílé nálepce.",
         "data": {
           "povel": "Povel HDO (kód přijímače)",
           "tariff": "Sazba (např. D25d, nepovinné)",
@@ -38,7 +38,7 @@
   "issues": {
     "parse_failed": {
       "title": "Změnila se struktura stránky PRE Distribuce",
-      "description": "Rozvrh HDO pro povel {povel} se opakovaně nepodařilo z predistribuce.cz vyčíst. Dokud platí, používá se poslední známý rozvrh. Nahlas prosím problém na https://github.com/gadamcz/homeassistant-predistribuce/issues a přilož diagnostiku integrace.\n\nPoslední chyba: {error}"
+      "description": "Rozvrh HDO pro povel {povel} se opakovaně nepodařilo z predistribuce.cz vyčíst. Dokud platí, používá se poslední známý rozvrh. Nahlas prosím problém na {issue_url} a přilož diagnostiku integrace.\n\nPoslední chyba: {error}"
     }
   },
   "entity": {

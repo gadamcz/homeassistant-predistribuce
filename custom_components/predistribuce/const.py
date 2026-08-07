@@ -19,6 +19,11 @@ BASE_URL = "https://www.predistribuce.cz/cs/potrebuji-zaridit/zakaznici/stav-hdo
 # server, viz pre_api._get).
 ALLOWED_HOSTS = frozenset({"www.predistribuce.cz", "predistribuce.cz"})
 
+# URL se do textů průvodce a hlášení vkládají jako description_placeholders.
+# Hassfest zakazuje URL přímo v strings.json / translations.
+MOJE_PRE_URL = "https://www.pre.cz/cs/moje-pre/"
+ISSUE_TRACKER_URL = "https://github.com/gadamcz/homeassistant-predistribuce/issues"
+
 # --- Konfigurační klíče ----------------------------------------------------
 
 CONF_POVEL = "povel"

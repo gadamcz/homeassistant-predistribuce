@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "HDO metering point",
-        "description": "Select the HDO receiver command for your metering point. You can find the code after signing in to the Moje PRE portal (https://www.pre.cz/cs/moje-pre/) in the account overview, in the “Switching times (HDO or AMM)” table – to track the tariff, pick the command labelled “odblokování NT” (the other commands switch appliances or water heating). The code can also be read directly from the electricity meter (meters with a built-in HDO receiver); on a standalone HDO receiver – the box in the switchboard near the meter – it is printed on a yellow or white sticker.",
+        "description": "Select the HDO receiver command for your metering point. You can find the code after signing in to the Moje PRE portal ({portal_url}) in the account overview, in the “Switching times (HDO or AMM)” table – to track the tariff, pick the command labelled “odblokování NT” (the other commands switch appliances or water heating). The code can also be read directly from the electricity meter (meters with a built-in HDO receiver); on a standalone HDO receiver – the box in the switchboard near the meter – it is printed on a yellow or white sticker.",
         "data": {
           "povel": "HDO command (receiver code)",
           "tariff": "Tariff (e.g. D25d, optional)",
@@ -38,7 +38,7 @@
   "issues": {
     "parse_failed": {
       "title": "The PRE Distribuce page layout changed",
-      "description": "The HDO schedule for command {povel} could not be parsed from predistribuce.cz repeatedly. The last known schedule is being served while it stays valid. Please report the issue at https://github.com/gadamcz/homeassistant-predistribuce/issues and attach the integration diagnostics.\n\nLast error: {error}"
+      "description": "The HDO schedule for command {povel} could not be parsed from predistribuce.cz repeatedly. The last known schedule is being served while it stays valid. Please report the issue at {issue_url} and attach the integration diagnostics.\n\nLast error: {error}"
     }
   },
   "entity": {

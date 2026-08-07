@@ -38,6 +38,7 @@ from .const import (
     LEGACY_CONF_SENSOR_NAME,
     MAX_UPDATE_INTERVAL,
     MIN_UPDATE_INTERVAL,
+    MOJE_PRE_URL,
 )
 from .pre_api import (
     InvalidPovel,
@@ -137,7 +138,13 @@ class PreDistribuceConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_NAME): TextSelector(),
             }
         )
-        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+        return self.async_show_form(
+            step_id="user",
+            data_schema=schema,
+            errors=errors,
+            # Hassfest zakazuje URL v textech, proto placeholder.
+            description_placeholders={"portal_url": MOJE_PRE_URL},
+        )
 
     async def async_step_import(self, import_config: dict) -> ConfigFlowResult:
         """Import a legacy YAML platform configuration."""
