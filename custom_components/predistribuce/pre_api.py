@@ -154,17 +154,30 @@ class PreHdoApi:
                     if declared is not None and declared > MAX_RESPONSE_BYTES:
                         raise PreConnectionError("Response from PRE too large")
 
-                    # Hard cap on the decompressed stream: Content-Length may
-                    # be absent or lie, and gzip can expand enormously.
-                    body = await resp.content.read(MAX_RESPONSE_BYTES + 1)
-                    if len(body) > MAX_RESPONSE_BYTES:
-                        raise PreConnectionError("Response from PRE too large")
-
-                    return _decode(body, resp.charset)
+                    return _decode(await self._read_capped(resp), resp.charset)
 
             raise PreConnectionError("Too many redirects from PRE")
         except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as err:
             raise PreConnectionError(f"Error fetching PRE page: {err}") from err
+
+    @staticmethod
+    async def _read_capped(resp: aiohttp.ClientResponse) -> bytes:
+        """Read the whole body, but never more than MAX_RESPONSE_BYTES.
+
+        Deliberately iterates over chunks instead of calling
+        ``resp.content.read(n)``: that returns as soon as *any* data is
+        available, so on a chunked or compressed response it silently
+        truncates the page to its first chunk. The PRE page arrives in
+        several chunks, and a truncated body parses as "no schedule found".
+        """
+        chunks: list[bytes] = []
+        total = 0
+        async for chunk in resp.content.iter_chunked(65536):
+            total += len(chunk)
+            if total > MAX_RESPONSE_BYTES:
+                raise PreConnectionError("Response from PRE too large")
+            chunks.append(chunk)
+        return b"".join(chunks)
 
     @staticmethod
     def _assert_allowed(url: str) -> None:

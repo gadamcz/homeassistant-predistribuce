@@ -197,7 +197,9 @@ Integrace nemá žádné přihlašovací údaje, ale zpracovává cizí HTML a �
 
 Druhý důvod pro ruční následování je zrádnější: aiohttp parametry z `params` k dotazu cíle přesměrování **přidává**, nepřepisuje je. `Location: /page?povel=999` by tedy odešlo jako `povel=999&povel=501` a server by odpověděl za cizí odběrné místo — tichá chyba dat, ne výpadek. Proto se dotaz cíle zahazuje a `params` je autoritativní. Hlídá to `test_http_client.py::TestRedirects::test_params_are_not_duplicated`.
 
-**Velikost odpovědi.** Kontroluje se `Content-Length` i skutečně přečtená délka (`read(MAX + 1)`) — druhá kontrola je nad už dekomprimovaným streamem, takže chrání i proti gzip bombě.
+**Velikost odpovědi.** Kontroluje se `Content-Length` i skutečně přečtená délka. Tělo se čte v `_read_capped()` po chuncích přes `iter_chunked()` a limit se hlídá průběžně — kontrola je nad už dekomprimovaným streamem, takže chrání i proti gzip bombě.
+
+> Nepoužívej tu `resp.content.read(n)`. Vrátí data, jakmile je *něco* k dispozici, takže na chunkované odpovědi tiše usekne stránku na prvním chunku. Přesně tohle byla chyba ve 2.1.0: přišlo ~14 kB z ~200 kB, tabulka v nich nebyla a integrace spadla do `unavailable`. Hlídá to `tests/test_http_client.py::TestBodyIsReadWhole`.
 
 **XSS.** `html_values` se sestavuje **lokálně** z už naparsovaných hodnot, nikdy se nepropouští cizí markup. Všechno interpolované navíc prochází `html.escape()`. Totéž v Lovelace kartě — každá interpolace do `innerHTML` je buď `esc()`, nebo číslo z `toFixed()`. Test `test_escapes_hostile_values` to hlídá.
 
@@ -245,7 +247,7 @@ Nejrozumnější je nový projekt, který převezme `coordinator.py` a `entity.p
 ## 10. Testy
 
 ```bash
-pytest -q      # 95 testů, ~1,5 s
+pytest -q      # 97 testů, ~1,5 s
 ```
 
 | Soubor | Co ověřuje |

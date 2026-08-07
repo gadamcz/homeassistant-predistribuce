@@ -252,7 +252,7 @@ Vývojářská dokumentace (architektura, datový tok, jak přidat entitu, jak o
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install homeassistant -r requirements-test.txt
-pytest -q      # 95 testů, ~1,5 s
+pytest -q      # 97 testů, ~1,5 s
 ruff check .
 ```
 

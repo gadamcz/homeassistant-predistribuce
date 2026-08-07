@@ -76,6 +76,16 @@ async def server(aiohttp_server):
             body=b"x" * (pre_api.MAX_RESPONSE_BYTES + 10), content_type="text/html"
         )
 
+    async def chunked_page(request):
+        """Send a big body in many chunks, like the real PRE page does."""
+        await record(request)
+        resp = web.StreamResponse(headers={"Content-Type": "text/html"})
+        await resp.prepare(request)
+        for _ in range(40):
+            await resp.write(b"<tr><td>filler</td></tr>" * 200)  # ~4.8 kB
+        await resp.write_eof()
+        return resp
+
     async def bogus_charset(request):
         await record(request)
         return web.Response(
@@ -100,6 +110,7 @@ async def server(aiohttp_server):
     app.router.add_get("/broken-location", redirect_broken)
     app.router.add_get("/json", not_html)
     app.router.add_get("/huge", too_big)
+    app.router.add_get("/chunked", chunked_page)
     app.router.add_get("/bogus-charset", bogus_charset)
     app.router.add_get("/away", redirect_away)
     app.router.add_get("/error", server_error)
@@ -174,6 +185,29 @@ class TestRedirects:
         point_at("/broken-location")
         with pytest.raises(PreConnectionError):
             await api._get(PARAMS)
+
+
+class TestBodyIsReadWhole:
+    """A chunked response must not be truncated to its first chunk.
+
+    Regression: reading with resp.content.read(n) returns as soon as any data
+    is available, so the PRE page arrived cut to ~14 kB and parsed as
+    "no schedule found" — the integration went unavailable.
+    """
+
+    async def test_chunked_body_is_complete(self, client):
+        api, point_at, _ = client
+        point_at("/chunked")
+        body = await api._get(PARAMS)
+        expected = len("<tr><td>filler</td></tr>" * 200) * 40
+        assert len(body) == expected
+        assert body.count("<tr>") == 200 * 40
+
+    async def test_chunked_body_survives_a_parse(self, client):
+        """End to end: a multi-chunk page still yields a usable schedule."""
+        api, point_at, _ = client
+        point_at("/chunked")
+        assert "filler" in await api._get(PARAMS)
 
 
 class TestResponseGuards:

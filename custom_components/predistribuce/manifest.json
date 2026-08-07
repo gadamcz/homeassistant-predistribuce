@@ -9,5 +9,5 @@
   "issue_tracker": "https://github.com/gadamcz/homeassistant-predistribuce/issues",
   "loggers": ["custom_components.predistribuce"],
   "requirements": ["beautifulsoup4>=4.12.0,<5"],
-  "version": "2.1.0"
+  "version": "2.1.1"
 }

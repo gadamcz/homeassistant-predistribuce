@@ -6,8 +6,16 @@ Všechny podstatné změny v tomto projektu. Formát vychází z
 
 ## [Nezveřejněno]
 
+## [2.1.1] — 2026-08-07
+
 ### Opraveno
 
+- **Useknuté tělo HTTP odpovědi vedlo k `unavailable`.** Čtení přes
+  `resp.content.read(n)` vrátí data, jakmile je něco k dispozici, takže se
+  stránka PRE utrhla na prvním chunku (~14 kB z ~200 kB) a naparsovala se jako
+  „žádný rozvrh nenalezen". Tělo se nově načítá po chuncích až do konce,
+  s ponechaným limitem velikosti. Regresi hlídá
+  `tests/test_http_client.py::TestBodyIsReadWhole`.
 - URL v textech průvodce nastavením se nově vkládají přes
   `description_placeholders` — hassfest je v `strings.json` a překladech zakazuje
 - Akce v CI aktualizovány na `actions/checkout@v6` a `actions/setup-python@v6`
@@ -112,7 +120,8 @@ Původní integrace `slesinger/HomeAssistant-PREdistribuce` — YAML platforma,
 synchronní scraping přes `requests` a `lxml`, HTML pruhu se přebíralo přímo
 ze stránky PRE.
 
-[Nezveřejněno]: https://github.com/gadamcz/homeassistant-predistribuce/compare/v2.1.0...HEAD
+[Nezveřejněno]: https://github.com/gadamcz/homeassistant-predistribuce/compare/v2.1.1...HEAD
+[2.1.1]: https://github.com/gadamcz/homeassistant-predistribuce/releases/tag/v2.1.1
 [2.1.0]: https://github.com/gadamcz/homeassistant-predistribuce/releases/tag/v2.1.0
 [2.0.1]: https://github.com/gadamcz/homeassistant-predistribuce
 [2.0.0]: https://github.com/gadamcz/homeassistant-predistribuce
