@@ -269,7 +269,12 @@ Lokální zóna se v testech nastavuje přes `monkeypatch` na `dt_util.get_defau
 3. `git tag vX.Y.Z && git push --tags`, pak vytvoř GitHub Release — HACS nabízí aktualizaci podle tagů.
 4. CI (`.github/workflows/validate.yml`) spustí hassfest, HACS validaci a testy.
 
-`hacs.json` deklaruje minimální verzi HA. Zvyšuj ji, jen když se skutečně použije novější API.
+`hacs.json` deklaruje minimální verzi HA (`homeassistant`) a zemi (`country`).
+Zvyšuj `homeassistant` jen když se skutečně použije novější API. Klíč
+`render_readme` ani `zip_release` tam nepatří — první už HACS nezná, druhý má
+smysl jen se `filename` a zabaleným releasem. Dokumentaci pro uživatele HACS
+bere z `README.md`; samostatný `info.md` proto v repozitáři není, aby
+neexistovaly dva popisy, které se rozejdou.
 
 Changelog se udržuje v [CHANGELOG.md](../CHANGELOG.md) ve formátu
 [Keep a Changelog](https://keepachangelog.com/cs/1.1.0/). README na něj jen
