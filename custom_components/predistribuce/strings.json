@@ -27,10 +27,18 @@
   "options": {
     "step": {
       "init": {
+        "title": "Update interval",
+        "description": "The HDO schedule is published for whole days, so a long interval is enough. The integration additionally refreshes shortly after midnight and recomputes derived values locally every minute.",
         "data": {
           "update_interval": "Update interval (minutes)"
         }
       }
+    }
+  },
+  "issues": {
+    "parse_failed": {
+      "title": "The PRE Distribuce page layout changed",
+      "description": "The HDO schedule for command {povel} could not be parsed from predistribuce.cz repeatedly. The last known schedule is being served while it stays valid. Please report the issue at https://github.com/gadamcz/homeassistant-predistribuce/issues and attach the integration diagnostics.\n\nLast error: {error}"
     }
   },
   "entity": {
@@ -40,6 +48,13 @@
       }
     },
     "sensor": {
+      "tariff": {
+        "name": "Current tariff",
+        "state": {
+          "nt": "Low tariff",
+          "vt": "High tariff"
+        }
+      },
       "minutes_to_nt": {
         "name": "Minutes to low tariff"
       },

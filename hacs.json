@@ -1,5 +1,7 @@
 {
   "name": "PRE Distribuce (HDO)",
   "render_readme": true,
-  "homeassistant": "2025.1.0"
+  "homeassistant": "2025.1.0",
+  "country": "CZ",
+  "zip_release": false
 }

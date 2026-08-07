@@ -10,6 +10,9 @@
       }
     },
     "sensor": {
+      "tariff": {
+        "default": "mdi:flash-red-eye"
+      },
       "minutes_to_nt": {
         "default": "mdi:av-timer"
       },

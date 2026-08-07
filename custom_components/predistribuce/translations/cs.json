@@ -27,10 +27,18 @@
   "options": {
     "step": {
       "init": {
+        "title": "Interval aktualizace",
+        "description": "Rozvrh HDO se zveřejňuje na celé dny, takže delší interval bohatě stačí. Integrace navíc sama obnoví data krátce po půlnoci a odvozené hodnoty přepočítává lokálně každou minutu.",
         "data": {
           "update_interval": "Interval aktualizace (minuty)"
         }
       }
+    }
+  },
+  "issues": {
+    "parse_failed": {
+      "title": "Změnila se struktura stránky PRE Distribuce",
+      "description": "Rozvrh HDO pro povel {povel} se opakovaně nepodařilo z predistribuce.cz vyčíst. Dokud platí, používá se poslední známý rozvrh. Nahlas prosím problém na https://github.com/gadamcz/homeassistant-predistribuce/issues a přilož diagnostiku integrace.\n\nPoslední chyba: {error}"
     }
   },
   "entity": {
@@ -40,6 +48,13 @@
       }
     },
     "sensor": {
+      "tariff": {
+        "name": "Aktuální tarif",
+        "state": {
+          "nt": "Nízký tarif",
+          "vt": "Vysoký tarif"
+        }
+      },
       "minutes_to_nt": {
         "name": "Minut do nízkého tarifu"
       },

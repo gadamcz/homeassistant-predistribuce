@@ -1,4 +1,4 @@
-"""PRE Distribuce sensors - minutes to tariff switch, next switch times."""
+"""PRE Distribuce sensors — current tariff, minutes to switch, next switch."""
 
 from __future__ import annotations
 
@@ -14,14 +14,13 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import UnitOfTime
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import PreConfigEntry
-from .const import ATTRIBUTION, DOMAIN, MANUFACTURER, NT, VT
+from .const import DOMAIN, NT, TARIFF_STATES, VT
 from .coordinator import HdoData, PreHdoCoordinator
+from .entity import PreHdoEntity
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -29,10 +28,22 @@ class PreHdoSensorDescription(SensorEntityDescription):
     """Describes a PRE HDO sensor."""
 
     value_fn: Callable[[HdoData, datetime], Any]
+    # Part of the unique id; kept stable forever so entity ids survive upgrades.
     unique_suffix: str
 
 
 SENSORS: tuple[PreHdoSensorDescription, ...] = (
+    PreHdoSensorDescription(
+        key="tariff",
+        translation_key="tariff",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(TARIFF_STATES),
+        unique_suffix="tariff",
+        # Lowercased: enum state translation keys must be slugs.
+        value_fn=lambda data, now: (
+            tariff.lower() if (tariff := data.current_tariff(now)) else None
+        ),
+    ),
     PreHdoSensorDescription(
         key="minutes_to_nt",
         translation_key="minutes_to_nt",
@@ -77,12 +88,10 @@ async def async_setup_entry(
     )
 
 
-class PreHdoSensor(CoordinatorEntity[PreHdoCoordinator], SensorEntity):
-    """A sensor computed from the HDO schedule."""
+class PreHdoSensor(PreHdoEntity, SensorEntity):
+    """A sensor computed from the HDO schedule at the current time."""
 
     entity_description: PreHdoSensorDescription
-    _attr_has_entity_name = True
-    _attr_attribution = ATTRIBUTION
 
     def __init__(
         self,
@@ -90,16 +99,15 @@ class PreHdoSensor(CoordinatorEntity[PreHdoCoordinator], SensorEntity):
         entry: PreConfigEntry,
         description: PreHdoSensorDescription,
     ) -> None:
-        super().__init__(coordinator)
+        super().__init__(coordinator, entry)
         self.entity_description = description
-        povel = coordinator.povel
-        suffix = description.unique_suffix
-        self._attr_unique_id = f"{DOMAIN}-{suffix}-{povel}"
-        self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, povel)})
+        self._attr_unique_id = (
+            f"{DOMAIN}-{description.unique_suffix}-{coordinator.povel}"
+        )
 
     @property
     def native_value(self) -> Any:
-        """Return the value computed from the schedule at the current time."""
+        """Return the value computed from the schedule right now."""
         data = self.coordinator.data
         if data is None:
             return None

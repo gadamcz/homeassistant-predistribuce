@@ -1,0 +1,9 @@
+target-version = "py313"
+line-length = 88
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # české texty v docstringech
+
+[lint.per-file-ignores]
+"tests/*" = ["SLF001"]

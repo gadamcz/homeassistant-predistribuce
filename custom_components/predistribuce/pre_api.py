@@ -1,28 +1,48 @@
-"""Async client and parsers for the PRE Distribuce HDO web page.
+"""Async client and HTML parsers for the PRE Distribuce "stav HDO" page.
 
-Parsing is defensive: the page layout is not an API, so every step
-validates its input and raises PreParseError instead of crashing.
+The upstream page is a rendered website, not an API. Every parsing step is
+therefore defensive: it validates its input, never trusts remote markup and
+raises :class:`PreParseError` with a diagnostic message instead of crashing.
+
+Two independent parsing strategies are implemented:
+
+``_parse_day_table``
+    Primary. Reads the per-day "Časy spínání" table, which carries explicit
+    dates and is far more stable than the visual layout.
+``_parse_bar_markup``
+    Fallback. Reads the graphical day bar (``#component-hdo-dnes``) used by
+    the original v1 integration. Only covers the currently displayed day.
+
+If PRE reorganises the page, the fallback usually keeps the integration
+alive for "today" while the primary strategy is fixed.
 """
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import re
-from datetime import date, datetime
+from datetime import date
+from html import escape
+from typing import Any
+from urllib.parse import urljoin, urlsplit
 
 import aiohttp
 from bs4 import BeautifulSoup
 
-from .const import BASE_URL, NT, POVEL_RE, VT
+from .const import ALLOWED_HOSTS, BASE_URL, NT, POVEL_RE, VT
 
 _LOGGER = logging.getLogger(__name__)
 
-REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30)
-MAX_RESPONSE_BYTES = 3_000_000  # safety cap, the page is ~200 kB
+REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=30, connect=10)
 
-# PRE serves a different page variant to non-browser clients at times;
-# use ordinary browser headers to always get the full markup.
+# Safety cap; the real page is ~200 kB. Protects against a hostile or broken
+# upstream streaming an unbounded body into memory.
+MAX_RESPONSE_BYTES = 3_000_000
+
+MAX_REDIRECTS = 3
+
+# PRE occasionally serves a reduced page variant to non-browser clients;
+# ordinary browser headers reliably return the full markup.
 REQUEST_HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"
@@ -33,12 +53,24 @@ REQUEST_HEADERS = {
 }
 
 
+def _decode(body: bytes, charset: str | None) -> str:
+    """Decode a response body, tolerating a bogus charset from the server."""
+    for encoding in (charset, "utf-8"):
+        if not encoding:
+            continue
+        try:
+            return body.decode(encoding, errors="replace")
+        except LookupError:
+            _LOGGER.debug("Unknown charset %r from PRE, falling back", encoding)
+    return body.decode("utf-8", errors="replace")
+
+
 class PreApiError(Exception):
     """Base error while talking to predistribuce.cz."""
 
 
 class PreConnectionError(PreApiError):
-    """Network-level failure."""
+    """Network-level failure (DNS, TLS, timeout, HTTP status, redirect)."""
 
 
 class PreParseError(PreApiError):
@@ -49,46 +81,103 @@ class InvalidPovel(PreApiError):
     """The HDO command id has an invalid format."""
 
 
-def validate_povel(povel: str) -> str:
-    """Validate and normalize an HDO command id (defense against URL injection)."""
-    povel = str(povel).strip()
-    if not POVEL_RE.match(povel):
-        raise InvalidPovel(f"Invalid HDO command id: {povel!r}")
-    return povel
+def validate_povel(povel: Any) -> str:
+    """Validate and normalise an HDO command id.
+
+    This is the single choke point protecting the outgoing request against
+    query-string injection; everything downstream may assume the value is a
+    short alphanumeric token.
+    """
+    text = str(povel).strip()
+    if not POVEL_RE.match(text):
+        raise InvalidPovel(f"Invalid HDO command id: {text[:32]!r}")
+    return text
 
 
 class PreHdoApi:
-    """Thin async client for the PRE 'stav HDO' page."""
+    """Thin async client for the PRE "stav HDO" page."""
 
     def __init__(self, session: aiohttp.ClientSession) -> None:
         self._session = session
 
-    async def _get(self, params: dict | None = None) -> str:
+    async def _get(self, params: dict[str, Any] | None = None) -> str:
+        """Fetch the page, enforcing host, size and content-type limits.
+
+        Redirects are followed manually rather than by aiohttp, for two
+        reasons: an unexpected host must never even receive the request, and
+        aiohttp merely *appends* ``params`` to whatever query the redirect
+        target carries. A ``Location`` of ``?povel=999`` would therefore be
+        sent as ``povel=999&povel=501`` and the server would answer for a
+        different metering point — a silent data error, not a failure.
+        """
+        url = BASE_URL
         try:
-            async with self._session.get(
-                BASE_URL,
-                params=params,
-                timeout=REQUEST_TIMEOUT,
-                headers=REQUEST_HEADERS,
-            ) as resp:
-                if resp.status != 200:
-                    raise PreConnectionError(f"HTTP {resp.status} from PRE")
-                if (
-                    resp.content_length is not None
-                    and resp.content_length > MAX_RESPONSE_BYTES
-                ):
-                    raise PreConnectionError("Response from PRE too large")
-                body = await resp.read()
-                if len(body) > MAX_RESPONSE_BYTES:
-                    raise PreConnectionError("Response from PRE too large")
-                return body.decode(resp.charset or "utf-8", errors="replace")
-        except (aiohttp.ClientError, asyncio.TimeoutError) as err:
+            for _ in range(MAX_REDIRECTS + 1):
+                self._assert_allowed(url)
+                async with self._session.get(
+                    url,
+                    params=params,
+                    timeout=REQUEST_TIMEOUT,
+                    headers=REQUEST_HEADERS,
+                    allow_redirects=False,
+                ) as resp:
+                    if resp.status in (301, 302, 303, 307, 308):
+                        location = resp.headers.get("Location")
+                        if not location:
+                            raise PreConnectionError(
+                                f"HTTP {resp.status} from PRE without Location"
+                            )
+                        # urljoin keeps relative redirects working. The
+                        # target's own query is dropped: ``params`` is the
+                        # authoritative one and aiohttp would append, not
+                        # replace. A malformed Location raises ValueError.
+                        try:
+                            url = urljoin(str(resp.url), location).split("?", 1)[0]
+                        except ValueError as err:
+                            raise PreConnectionError(
+                                f"Malformed Location header from PRE: {err}"
+                            ) from err
+                        continue
+
+                    if resp.status != 200:
+                        raise PreConnectionError(f"HTTP {resp.status} from PRE")
+
+                    content_type = (resp.content_type or "").lower()
+                    if content_type and not content_type.startswith(
+                        ("text/html", "application/xhtml")
+                    ):
+                        raise PreConnectionError(
+                            f"Unexpected content type from PRE: {content_type!r}"
+                        )
+
+                    declared = resp.content_length
+                    if declared is not None and declared > MAX_RESPONSE_BYTES:
+                        raise PreConnectionError("Response from PRE too large")
+
+                    # Hard cap on the decompressed stream: Content-Length may
+                    # be absent or lie, and gzip can expand enormously.
+                    body = await resp.content.read(MAX_RESPONSE_BYTES + 1)
+                    if len(body) > MAX_RESPONSE_BYTES:
+                        raise PreConnectionError("Response from PRE too large")
+
+                    return _decode(body, resp.charset)
+
+            raise PreConnectionError("Too many redirects from PRE")
+        except (TimeoutError, aiohttp.ClientError, OSError, ValueError) as err:
             raise PreConnectionError(f"Error fetching PRE page: {err}") from err
+
+    @staticmethod
+    def _assert_allowed(url: str) -> None:
+        """Refuse to contact anything but predistribuce.cz over HTTPS."""
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        if parts.scheme != "https" or host not in ALLOWED_HOSTS:
+            raise PreConnectionError(f"Refusing to request an unexpected URL: {url!r}")
 
     async def async_fetch_schedule_page(
         self, povel: str, day_from: date, day_to: date
     ) -> str:
-        """Download the schedule page for a command and a date range."""
+        """Download the schedule page for one command and a date range."""
         povel = validate_povel(povel)
         params = {
             "povel": povel,
@@ -102,18 +191,38 @@ class PreHdoApi:
         return await self._get(params)
 
     async def async_fetch_default_page(self) -> str:
-        """Download the page without parameters (used to list commands)."""
+        """Download the bare page (used to enumerate available commands)."""
         return await self._get()
 
 
-# ── Parsers (sync, run in executor) ─────────────────────────────────────────
+# ── Parsers (synchronous, executed in an executor thread) ───────────────────
+
+_DATE_RE = re.compile(r"^(\d{1,2})\.\s*(\d{1,2})\.?(?:\s*(\d{4}))?$")
+_TIME_RANGE_RE = re.compile(r"(\d{1,2}:\d{2})\s*[-–—]\s*(\d{1,2}:\d{2})")
+_TIME_RE = re.compile(r"^([01]?\d|2[0-4]):([0-5]\d)$")
+
+
+def _minutes(value: str) -> int:
+    """Convert ``HH:MM`` to minutes since midnight. Raises ValueError."""
+    if not _TIME_RE.match(value):
+        raise ValueError(f"Not a time: {value!r}")
+    hours, mins = value.split(":")
+    total = int(hours) * 60 + int(mins)
+    if not 0 <= total <= 1440:
+        raise ValueError(f"Time out of range: {value!r}")
+    return total
+
+
+def _hhmm(total: int) -> str:
+    """Inverse of :func:`_minutes`; 1440 renders as ``24:00``."""
+    return f"{total // 60:02d}:{total % 60:02d}" if total < 1440 else "24:00"
 
 
 def parse_povel_options(html: str) -> list[tuple[str, str]]:
-    """Parse the <select> with available HDO commands.
+    """Parse the ``<select>`` listing available HDO commands.
 
-    Returns a list of (value, label). Empty list when not found - the
-    config flow then falls back to manual input.
+    Returns ``(value, label)`` pairs. An empty list is a valid result — the
+    config flow then falls back to free-text entry.
     """
     soup = BeautifulSoup(html, "html.parser")
     select = soup.find("select", attrs={"name": "povel"}) or soup.find(
@@ -122,43 +231,64 @@ def parse_povel_options(html: str) -> list[tuple[str, str]]:
     options: list[tuple[str, str]] = []
     if select is None:
         return options
+    seen: set[str] = set()
     for opt in select.find_all("option"):
         value = (opt.get("value") or "").strip()
+        if not value or value in seen or not POVEL_RE.match(value):
+            continue
+        seen.add(value)
         label = " ".join(opt.get_text(" ", strip=True).split())
-        if value and POVEL_RE.match(value):
-            options.append((value, label or value))
+        options.append((value, label or value))
     return options
 
 
-_DATE_RE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.?$")
-_TIME_RANGE_RE = re.compile(r"(\d{1,2}:\d{2})\s*[-–]\s*(\d{1,2}:\d{2})")
+def _complement_day(nt_ranges: list[tuple[str, str]]) -> list[dict[str, str]]:
+    """Turn a list of NT windows into a gapless full-day NT/VT alternation.
 
-
-def _minutes(value: str) -> int:
-    h, m = value.split(":")
-    return int(h) * 60 + int(m)
-
-
-def _complement_day(nt_ranges: list[tuple[str, str]]) -> list[dict]:
-    """Build the full-day NT/VT alternation from NT ranges."""
-    result: list[dict] = []
-    cursor = "00:00"
+    Overlapping or unordered inputs are merged; anything not covered by an NT
+    window becomes VT. The result always spans ``00:00``–``24:00``.
+    """
+    windows: list[tuple[int, int]] = []
     for start, end in nt_ranges:
-        if _minutes(start) > _minutes(cursor):
-            result.append({"start": cursor, "end": start, "tariff": VT})
-        result.append({"start": start, "end": end, "tariff": NT})
-        cursor = end
-    if _minutes(cursor) < 1440:
-        result.append({"start": cursor, "end": "24:00", "tariff": VT})
+        try:
+            begin, finish = _minutes(start), _minutes(end)
+        except ValueError:
+            continue
+        if finish == begin:
+            # Degenerate range (e.g. "00:00 - 00:00"): no NT window at all.
+            continue
+        if finish < begin:
+            # A window crossing midnight is clamped to the end of the day;
+            # the remainder belongs to the next day's own row.
+            finish = 1440
+        windows.append((begin, finish))
+
+    windows.sort()
+    merged: list[list[int]] = []
+    for begin, finish in windows:
+        if merged and begin <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], finish)
+        else:
+            merged.append([begin, finish])
+
+    result: list[dict[str, str]] = []
+    cursor = 0
+    for begin, finish in merged:
+        if begin > cursor:
+            result.append({"start": _hhmm(cursor), "end": _hhmm(begin), "tariff": VT})
+        result.append({"start": _hhmm(begin), "end": _hhmm(finish), "tariff": NT})
+        cursor = finish
+    if cursor < 1440:
+        result.append({"start": _hhmm(cursor), "end": "24:00", "tariff": VT})
     return result
 
 
-def _parse_day_table(soup) -> dict[tuple[int, int], list[dict]]:
-    """Parse the 'Casy spinani' table: date -> full-day schedule.
+def _parse_day_table(soup: BeautifulSoup) -> dict[tuple[int, int], list[dict]]:
+    """Primary strategy: the per-day "Časy spínání" table.
 
-    The table lists the active (NT / appliance-on) ranges per day and
-    carries explicit dates, which makes it far more robust than the
-    visual bar markup.
+    Returns a mapping ``(day, month) -> full-day schedule``. The table lists
+    the active (NT) windows per day and carries explicit dates, which makes it
+    independent of the visual bar markup.
     """
     days: dict[tuple[int, int], list[dict]] = {}
     for row in soup.find_all("tr"):
@@ -168,38 +298,95 @@ def _parse_day_table(soup) -> dict[tuple[int, int], list[dict]]:
         match = _DATE_RE.match(cells[0].get_text(strip=True))
         if not match:
             continue
-        ranges = _TIME_RANGE_RE.findall(cells[1].get_text(" ", strip=True))
+        text = " ".join(cell.get_text(" ", strip=True) for cell in cells[1:])
+        ranges = _TIME_RANGE_RE.findall(text)
         if not ranges:
             continue
-        nt_ranges = sorted(ranges, key=lambda r: _minutes(r[0]))
-        days[(int(match.group(1)), int(match.group(2)))] = _complement_day(nt_ranges)
+        schedule = _complement_day(ranges)
+        if schedule:
+            days[(int(match.group(1)), int(match.group(2)))] = schedule
     return days
+
+
+def _parse_bar_markup(soup: BeautifulSoup) -> list[dict[str, str]] | None:
+    """Fallback strategy: the graphical day bar ``#component-hdo-dnes``.
+
+    Each segment carries a ``hdont``/``hdovt`` class and a ``title`` with the
+    time range. Only the currently displayed day is available this way.
+    """
+    container = soup.find(id="component-hdo-dnes")
+    if container is None:
+        return None
+
+    segments: list[tuple[int, int, str]] = []
+    for span in container.find_all(["span", "div"]):
+        classes = " ".join(span.get("class") or [])
+        if "hdont" in classes:
+            tariff = NT
+        elif "hdovt" in classes:
+            tariff = VT
+        else:
+            continue
+        match = _TIME_RANGE_RE.search(span.get("title") or "")
+        if not match:
+            continue
+        try:
+            begin, finish = _minutes(match.group(1)), _minutes(match.group(2))
+        except ValueError:
+            continue
+        if finish > begin:
+            segments.append((begin, finish, tariff))
+
+    if not segments:
+        return None
+    # Reuse the NT windows and rebuild the day, so the output is gapless even
+    # if the markup skips VT segments.
+    nt_ranges = [
+        (_hhmm(begin), _hhmm(finish))
+        for begin, finish, tariff in segments
+        if tariff == NT
+    ]
+    return _complement_day(nt_ranges)
 
 
 def parse_schedules(
     html: str, today: date, tomorrow: date
-) -> tuple[list[dict], list[dict]]:
-    """Parse the schedule page into (today, tomorrow) interval lists.
+) -> tuple[list[dict], list[dict], str]:
+    """Parse the page into ``(today, tomorrow, strategy)``.
 
-    The source is the per-day "switching times" table, which carries
-    explicit dates and is independent of the visual bar markup.
+    ``strategy`` is ``"table"`` or ``"bar"`` and is surfaced in diagnostics so
+    a silent downgrade to the fallback parser is visible.
+
+    Raises :class:`PreParseError` when today's schedule cannot be determined;
+    an empty ``tomorrow`` is normal (PRE does not always publish it).
     """
     soup = BeautifulSoup(html, "html.parser")
 
     days = _parse_day_table(soup)
     day_today = days.get((today.day, today.month))
     day_tomorrow = days.get((tomorrow.day, tomorrow.month), [])
-    if not day_today:
-        title = soup.title.get_text(strip=True) if soup.title else "?"
-        raise PreParseError(
-            "No HDO schedule table found on the page"
-            f" (title={title!r}, tr_rows={len(soup.find_all('tr'))},"
-            f" html_bytes={len(html)}, days_found={sorted(days)})"
-        )
-    return day_today, day_tomorrow
+    if day_today:
+        return day_today, day_tomorrow, "table"
+
+    fallback = _parse_bar_markup(soup)
+    if fallback:
+        _LOGGER.debug("Day table not found, using the bar-markup fallback parser")
+        return fallback, [], "bar"
+
+    title = (soup.title.get_text(strip=True) if soup.title else "?")[:120]
+    raise PreParseError(
+        "No HDO schedule found on the page"
+        f" (title={title!r}, tr_rows={len(soup.find_all('tr'))},"
+        f" html_bytes={len(html)}, days_found={sorted(days)})"
+    )
 
 
-# ── Local HTML rendering (security: no remote HTML/scripts pass through) ────
+# ── Local HTML rendering ────────────────────────────────────────────────────
+#
+# Security: the dashboard attribute is built here from already-parsed values,
+# never by forwarding remote markup. Everything interpolated is additionally
+# HTML-escaped, so even a future parser change cannot inject markup into a
+# dashboard that renders ``html_values``.
 
 _HTML_STYLES = """
 <style>
@@ -220,45 +407,46 @@ _HTML_STYLES = """
 """
 
 
-def _to_min(value: str) -> int:
-    h, m = value.split(":")
-    return int(h) * 60 + int(m)
+def build_local_html(
+    schedule: list[dict], day_label: str, now_minutes: int | None
+) -> str:
+    """Render the day bar as a self-contained HTML snippet.
 
-
-def build_local_html(schedule_today: list[dict], now: datetime) -> str:
-    """Build the schedule-bar HTML locally from parsed data.
-
-    No remote HTML or scripts are passed through to dashboards.
+    ``now_minutes`` positions the red "now" marker; pass ``None`` to omit it
+    (e.g. when rendering tomorrow).
     """
-    segs = []
+    segments: list[str] = []
     nt_total = 0
-    for item in schedule_today:
+    for item in schedule:
         try:
-            start = _to_min(item["start"])
-            end = 1440 if item["end"] == "24:00" else _to_min(item["end"])
-        except (KeyError, ValueError):
+            start = _minutes(str(item["start"]))
+            end = _minutes(str(item["end"]))
+        except (KeyError, TypeError, ValueError):
             continue
         if end <= start:
             continue
-        tariff = item.get("tariff", VT)
+        tariff = NT if item.get("tariff") == NT else VT
         if tariff == NT:
             nt_total += end - start
-        css = "nt" if tariff == NT else "vt"
-        segs.append(
-            f'<div class="seg {css}" style="left:{start / 14.4:.2f}%;'
-            f'width:{(end - start) / 14.4:.2f}%" '
-            f'title="{item["start"]} - {item["end"]} {tariff}"></div>'
+        segments.append(
+            f'<div class="seg {"nt" if tariff == NT else "vt"}"'
+            f' style="left:{start / 14.4:.2f}%;width:{(end - start) / 14.4:.2f}%"'
+            f' title="{escape(_hhmm(start))} - {escape(_hhmm(end))}'
+            f' {escape(tariff)}"></div>'
         )
-    now_pct = (now.hour * 60 + now.minute) / 14.4
-    hours, minutes = divmod(nt_total, 60)
-    total = f"{hours} h {minutes} min" if minutes else f"{hours} h"
+
+    hours, mins = divmod(nt_total, 60)
+    total = f"{hours} h {mins} min" if mins else f"{hours} h"
+    marker = ""
+    if now_minutes is not None:
+        position = min(max(now_minutes, 0), 1440) / 14.4
+        marker = f'<div class="mark" style="left:{position:.2f}%"></div>'
     return (
         _HTML_STYLES
         + '<div class="pre-hdo">'
-        + f'<div class="row"><b>{now.strftime("%d.%m.%Y")}</b>'
-        + f"<span>NT celkem: {total}</span></div>"
-        + f'<div class="bar">{"".join(segs)}'
-        + f'<div class="mark" style="left:{now_pct:.2f}%"></div></div>'
+        + f'<div class="row"><b>{escape(day_label)}</b>'
+        + f"<span>NT celkem: {escape(total)}</span></div>"
+        + f'<div class="bar">{"".join(segments)}{marker}</div>'
         + '<div class="row legend"><span></span><span>'
         + '<i class="seg nt"></i>NT<i class="seg vt"></i>VT</span></div>'
         + "</div>"

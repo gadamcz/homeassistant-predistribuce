@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 import voluptuous as vol
-
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigFlow,
@@ -25,6 +25,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorMode,
     TextSelector,
 )
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_NAME,
@@ -52,9 +53,10 @@ _LOGGER = logging.getLogger(__name__)
 
 
 class PreDistribuceConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Wizard: pick the HDO command (metering point) and tariff."""
+    """Wizard: pick the HDO command (metering point) and optional metadata."""
 
     VERSION = 1
+    MINOR_VERSION = 1
 
     def __init__(self) -> None:
         self._povel_options: list[tuple[str, str]] | None = None
@@ -63,7 +65,7 @@ class PreDistribuceConfigFlow(ConfigFlow, domain=DOMAIN):
         return PreHdoApi(async_get_clientsession(self.hass))
 
     async def _async_get_povel_options(self) -> list[tuple[str, str]]:
-        """Fetch the list of HDO commands from PRE (best effort)."""
+        """Fetch the list of HDO commands from PRE (best effort, cached)."""
         if self._povel_options is None:
             try:
                 html = await self._api().async_fetch_default_page()
@@ -71,15 +73,12 @@ class PreDistribuceConfigFlow(ConfigFlow, domain=DOMAIN):
                     parse_povel_options, html
                 )
             except PreApiError as err:
-                _LOGGER.warning("Cannot load HDO command list from PRE: %s", err)
+                _LOGGER.warning("Cannot load the HDO command list from PRE: %s", err)
                 self._povel_options = []
         return self._povel_options
 
     async def _async_validate(self, povel: str) -> str | None:
-        """Try to download the schedule for the command. Returns error key."""
-        from homeassistant.util import dt as dt_util
-        from datetime import timedelta
-
+        """Try to download and parse the schedule. Returns an error key."""
         try:
             povel = validate_povel(povel)
             today = dt_util.now().date()
@@ -105,33 +104,30 @@ class PreDistribuceConfigFlow(ConfigFlow, domain=DOMAIN):
 
         if user_input is not None:
             povel = str(user_input[CONF_POVEL]).strip()
-            error = await self._async_validate(povel)
-            if error:
+            # Abort duplicates before spending a network round trip.
+            await self.async_set_unique_id(povel)
+            self._abort_if_unique_id_configured()
+
+            if error := await self._async_validate(povel):
                 errors["base"] = error
             else:
-                await self.async_set_unique_id(povel)
-                self._abort_if_unique_id_configured()
                 tariff = (user_input.get(CONF_TARIFF) or "").strip()
                 name = (user_input.get(CONF_NAME) or "").strip()
                 title = name or (f"HDO {povel}" + (f" ({tariff})" if tariff else ""))
                 return self.async_create_entry(
                     title=title,
-                    data={
-                        CONF_POVEL: povel,
-                        CONF_TARIFF: tariff,
-                        CONF_NAME: name,
-                    },
+                    data={CONF_POVEL: povel, CONF_TARIFF: tariff, CONF_NAME: name},
                 )
 
         options = await self._async_get_povel_options()
-        select_options = [
-            SelectOptionDict(value=value, label=label) for value, label in options
-        ]
         schema = vol.Schema(
             {
                 vol.Required(CONF_POVEL): SelectSelector(
                     SelectSelectorConfig(
-                        options=select_options,
+                        options=[
+                            SelectOptionDict(value=value, label=label)
+                            for value, label in options
+                        ],
                         custom_value=True,
                         mode=SelectSelectorMode.DROPDOWN,
                         sort=False,
@@ -141,15 +137,12 @@ class PreDistribuceConfigFlow(ConfigFlow, domain=DOMAIN):
                 vol.Optional(CONF_NAME): TextSelector(),
             }
         )
-        return self.async_show_form(
-            step_id="user", data_schema=schema, errors=errors
-        )
+        return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
     async def async_step_import(self, import_config: dict) -> ConfigFlowResult:
-        """Import legacy YAML platform configuration."""
-        povel = str(import_config.get(LEGACY_CONF_CMD, "")).strip()
+        """Import a legacy YAML platform configuration."""
         try:
-            povel = validate_povel(povel)
+            povel = validate_povel(import_config.get(LEGACY_CONF_CMD, ""))
         except InvalidPovel:
             return self.async_abort(reason="invalid_povel")
         await self.async_set_unique_id(povel)
@@ -168,14 +161,16 @@ class PreDistribuceConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class PreDistribuceOptionsFlow(OptionsFlow):
-    """Options: polling interval."""
+    """Options: how often to re-download the schedule."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Manage the options."""
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            interval = int(user_input[CONF_UPDATE_INTERVAL])
+            interval = max(MIN_UPDATE_INTERVAL, min(MAX_UPDATE_INTERVAL, interval))
+            return self.async_create_entry(data={CONF_UPDATE_INTERVAL: interval})
 
         current = self.config_entry.options.get(
             CONF_UPDATE_INTERVAL, DEFAULT_UPDATE_INTERVAL

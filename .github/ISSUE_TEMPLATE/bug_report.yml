@@ -1,0 +1,46 @@
+name: Hlášení chyby
+description: Něco nefunguje, jak má
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Co se děje
+      description: Co jsi čekal a co se stalo místo toho.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Verze integrace
+      placeholder: "3.0.0"
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Verze Home Assistantu
+      placeholder: "2026.8.0"
+    validations:
+      required: true
+  - type: input
+    id: povel
+    attributes:
+      label: Povel HDO
+      description: Například 501. Není to citlivý údaj, sdílí ho celá lokalita.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Protokol
+      description: >
+        Zapni ladicí protokol (viz README, sekce Řešení potíží) a vlož sem
+        řádky s `custom_components.predistribuce`.
+      render: text
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostika
+      description: >
+        Nastavení → Zařízení a služby → PRE Distribuce → ⋮ → Stáhnout
+        diagnostiku. Neobsahuje žádné přihlašovací údaje.
+      render: json

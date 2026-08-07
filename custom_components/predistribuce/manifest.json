@@ -1,12 +1,13 @@
 {
   "domain": "predistribuce",
-  "name": "PRE Distribuce",
-  "codeowners": ["@gadam"],
+  "name": "PRE Distribuce (HDO)",
+  "codeowners": ["@gadamcz"],
   "config_flow": true,
-  "documentation": "https://github.com/gadam/homeassistant-predistribuce",
+  "documentation": "https://github.com/gadamcz/homeassistant-predistribuce",
   "integration_type": "device",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/gadam/homeassistant-predistribuce/issues",
-  "requirements": ["beautifulsoup4>=4.12.0"],
-  "version": "2.0.1"
+  "issue_tracker": "https://github.com/gadamcz/homeassistant-predistribuce/issues",
+  "loggers": ["custom_components.predistribuce"],
+  "requirements": ["beautifulsoup4>=4.12.0,<5"],
+  "version": "2.1.0"
 }
